@@ -30,57 +30,100 @@ EARNKARO_USER_ID = "327267"
 
 client = TelegramClient(StringSession(SESSION_STRING), API_ID, API_HASH)
 
-# শুধুমাত্র এই তিনটি প্ল্যাটফর্মের ডোমেইনই অনুমোদিত
 AMAZON_DOMAINS = ["amazon.", "amzn.to", "amzn.in", "link.amazon"]
 FLIPKART_DOMAINS = ["flipkart.com", "fkrt.it", "dl.flipkart.com", "fkrt.cc", "fkrt.co"]
 MYNTRA_DOMAINS = ["myntra.com", "myntr.it", "myntr.in"]
 
-def get_final_url(url):
+def shorten_url(long_url):
+    """লম্বা EarnKaro বা Amazon লিঙ্ককে ছোট (TinyURL / is.gd) করে"""
+    try:
+        api_url = f"https://is.gd/create.php?format=simple&url={urllib.parse.quote_plus(long_url)}"
+        req = urllib.request.Request(api_url, headers={'User-Agent': 'Mozilla/5.0'})
+        with urllib.request.urlopen(req, timeout=5) as resp:
+            short = resp.read().decode('utf-8').strip()
+            if short.startswith("http"):
+                return short
+    except Exception:
+        pass
+
+    try:
+        api_url = f"http://tinyurl.com/api-create.php?url={urllib.parse.quote_plus(long_url)}"
+        req = urllib.request.Request(api_url, headers={'User-Agent': 'Mozilla/5.0'})
+        with urllib.request.urlopen(req, timeout=5) as resp:
+            short = resp.read().decode('utf-8').strip()
+            if short.startswith("http"):
+                return short
+    except Exception:
+        pass
+
+    return long_url
+
+def extract_clean_destination(url):
+    """অন্যের অ্যাফিলিয়েট রিডাইরেক্ট (linkredirect/vcommission ইত্যাদি) থেকে আসল পরিষ্কার লিঙ্ক বের করে"""
     try:
         headers = {
             'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
-            'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,image/webp,*/*;q=0.8',
             'Accept-Language': 'en-US,en;q=0.9'
         }
         req = urllib.request.Request(url, headers=headers)
         with urllib.request.urlopen(req, timeout=8) as response:
-            return response.geturl()
+            url = response.geturl()
     except Exception:
-        return url
+        pass
+
+    # যদি URL-এর ভেতরে dl= বা url= প্যারামিটারে আসল লিঙ্ক লুকানো থাকে, তা বের করা
+    parsed = urllib.parse.urlparse(url)
+    params = urllib.parse.parse_qs(parsed.query)
+    for key in ['dl', 'url', 'u', 'redirect', 'dest', 'target']:
+        if key in params and params[key][0].startswith('http'):
+            url = urllib.parse.unquote(params[key][0])
+            break
+
+    # অপ্রয়োজনীয় ট্র্যাকিং প্যারামিটার (af_pmod, utm_, af_ref ইত্যাদি) বাদ দেওয়া
+    parsed_clean = urllib.parse.urlparse(url)
+    clean_query = urllib.parse.parse_qs(parsed_clean.query)
+    keep_keys = ['f', 'rf', 'pid', 'lid', 'q'] # শুধুমাত্র জরুরি ফিল্টার রাখা
+    filtered_query = {k: v for k, v in clean_query.items() if k in keep_keys}
+    new_query = urllib.parse.urlencode(filtered_query, doseq=True)
+
+    clean_url = urllib.parse.urlunparse((
+        parsed_clean.scheme,
+        parsed_clean.netloc,
+        parsed_clean.path,
+        '',
+        new_query,
+        ''
+    ))
+    return clean_url
 
 def is_valid_image_url(img_url):
     if not img_url or not img_url.startswith("http"):
         return False
     lowered = img_url.lower()
-    # ওয়েবসাইটের ডিফল্ট লোগো বা আইকন বাদ দেওয়া
-    bad_keywords = ["logo", "icon", "default", "myntra-logo", "amazon-logo", "placeholder", "sprite", "1x1"]
+    bad_keywords = ["logo", "icon", "default", "myntra-logo", "amazon-logo", "placeholder", "sprite", "1x1", "banner"]
     return not any(bad in lowered for bad in bad_keywords)
 
-def get_clean_product_image(url):
-    final_url = get_final_url(url)
-    lowered_url = final_url.lower()
-
+def get_clean_product_image(clean_url):
+    lowered_url = clean_url.lower()
     headers = {
         'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
-        'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8',
-        'Accept-Language': 'en-IN,en-GB;q=0.9,en-US;q=0.8,en;q=0.7',
+        'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,image/webp,*/*;q=0.8',
         'Referer': 'https://www.google.com/'
     }
 
-    # ১. HTML পেজ থেকে আসল প্রোডাক্টের ছবি খোঁজা (Amazon, Flipkart, Myntra সবার জন্য)
     try:
-        req = urllib.request.Request(final_url, headers=headers)
+        req = urllib.request.Request(clean_url, headers=headers)
         with urllib.request.urlopen(req, timeout=8) as response:
             html = response.read().decode('utf-8', errors='ignore')
 
-        # Myntra-র হাই-রেজোলিউশন প্রোডাক্ট ইমেজ প্যাটার্ন
+        # Myntra প্রোডাক্ট ইমেজ
         if "myntra.com" in lowered_url:
             myntra_imgs = re.findall(r'https://assets\.myntassets\.com/[^"\'\s\\]+?\.(?:jpg|jpeg|webp|png)', html, re.I)
             for img in myntra_imgs:
                 if is_valid_image_url(img) and ("/images/" in img or "/assets/images/" in img):
                     return img
 
-        # Amazon-এর মেইন প্রোডাক্ট ইমেজ প্যাটার্ন
+        # Amazon প্রোডাক্ট ইমেজ
         if "amazon." in lowered_url:
             amz_match = re.search(r'"hiRes"\s*:\s*"(https://m\.media-amazon\.com/images/I/[^"]+)"', html)
             if not amz_match:
@@ -88,21 +131,19 @@ def get_clean_product_image(url):
             if amz_match and is_valid_image_url(amz_match.group(1)):
                 return amz_match.group(1)
 
-        # সাধারণ og:image বা twitter:image ট্যাগ চেক করা
-        og_patterns = [
+        # og:image চেক
+        for pat in [
             r'<meta\s+property=["\']og:image["\']\s+content=["\'](.*?)["\']',
-            r'<meta\s+content=["\'](.*?)["\']\s+property=["\']og:image["\']',
-            r'<meta\s+name=["\']twitter:image["\']\s+content=["\'](.*?)["\']'
-        ]
-        for pat in og_patterns:
+            r'<meta\s+content=["\'](.*?)["\']\s+property=["\']og:image["\']'
+        ]:
             m = re.search(pat, html, re.I)
             if m and is_valid_image_url(m.group(1)):
                 return m.group(1)
     except Exception:
         pass
 
-    # ২. Amazon-এর HTML ব্লক হলে ASIN ফলব্যাক ব্যবহার করা
-    asin_match = re.search(r'/(?:dp|gp/product|d)/([A-Z0-9]{10})', final_url, re.I)
+    # Amazon ASIN ফলব্যাক
+    asin_match = re.search(r'/(?:dp|gp/product|d)/([A-Z0-9]{10})', clean_url, re.I)
     if asin_match:
         asin = asin_match.group(1)
         return f"https://images-na.ssl-images-amazon.com/images/P/{asin}.01._SCLZZZZZZZ_.jpg"
@@ -110,50 +151,71 @@ def get_clean_product_image(url):
     return None
 
 def clean_and_tag_amazon(url):
-    final_url = get_final_url(url)
-    asin_match = re.search(r'/(?:dp|gp/product|d)/([A-Z0-9]{10})', final_url, re.I)
+    clean_url = extract_clean_destination(url)
+    asin_match = re.search(r'/(?:dp|gp/product|d)/([A-Z0-9]{10})', clean_url, re.I)
     if asin_match:
         asin = asin_match.group(1)
-        return f"https://www.amazon.in/dp/{asin}?tag={AMAZON_TAG}"
-    base_url = final_url.split('?')[0]
-    return f"{base_url}?tag={AMAZON_TAG}"
+        tagged = f"https://www.amazon.in/dp/{asin}?tag={AMAZON_TAG}"
+    else:
+        base_url = clean_url.split('?')[0]
+        tagged = f"{base_url}?tag={AMAZON_TAG}"
+    return tagged, clean_url
 
 def convert_to_earnkaro(url):
-    final_url = get_final_url(url)
-    encoded_url = urllib.parse.quote_plus(final_url)
-    return f"https://earnkaro.com/deal?r={EARNKARO_USER_ID}&url={encoded_url}"
+    clean_url = extract_clean_destination(url)
+    encoded_url = urllib.parse.quote_plus(clean_url)
+    ek_long = f"https://earnkaro.com/deal?r={EARNKARO_USER_ID}&url={encoded_url}"
+    # EarnKaro-র লম্বা লিঙ্কটিকে ছোট করা
+    ek_short = shorten_url(ek_long)
+    return ek_short, clean_url
 
 def process_message(text):
     if not text:
         return None, None, False
 
     pattern = r'https?://[^\s]+'
-    first_target_url = None
+    first_clean_url = None
     has_allowed_store = False
 
     def replacer(match):
-        nonlocal first_target_url, has_allowed_store
+        nonlocal first_clean_url, has_allowed_store
         raw_url = match.group(0).rstrip('.,;()[]')
         lowered = raw_url.lower()
 
         if any(d in lowered for d in AMAZON_DOMAINS):
             has_allowed_store = True
-            res = clean_and_tag_amazon(raw_url)
-            if not first_target_url:
-                first_target_url = res
-            return res
+            tagged_url, clean_dest = clean_and_tag_amazon(raw_url)
+            if not first_clean_url:
+                first_clean_url = clean_dest
+            return tagged_url
 
         elif any(d in lowered for d in (FLIPKART_DOMAINS + MYNTRA_DOMAINS)):
             has_allowed_store = True
-            res = convert_to_earnkaro(raw_url)
-            if not first_target_url:
-                first_target_url = raw_url
-            return res
+            short_ek_url, clean_dest = convert_to_earnkaro(raw_url)
+            if not first_clean_url:
+                first_clean_url = clean_dest
+            return short_ek_url
 
         return raw_url
 
     modified_text = re.sub(pattern, replacer, text)
-    return modified_text, first_target_url, has_allowed_store
+    return modified_text, first_clean_url, has_allowed_store
+
+def is_square_logo(photo):
+    """সোর্স চ্যানেলের ছবিটি বর্গাকার (Square) লোগো কি না তা যাচাই করে"""
+    try:
+        if hasattr(photo, 'sizes') and photo.sizes:
+            last_size = photo.sizes[-1]
+            w = getattr(last_size, 'w', 0)
+            h = getattr(last_size, 'h', 0)
+            if w > 0 and h > 0:
+                ratio = w / h
+                # ঠিক 1:1 বর্গাকার ছবিগুলো সাধারণত Myntra/Amazon ব্র্যান্ড লোগো হয়
+                if 0.95 <= ratio <= 1.05:
+                    return True
+    except Exception:
+        pass
+    return False
 
 async def main():
     await client.start()
@@ -173,25 +235,21 @@ async def main():
     @client.on(events.NewMessage(chats=target_entity))
     async def handler(event):
         original_text = event.message.text or ""
-        modified_text, target_url, is_allowed = process_message(original_text)
+        modified_text, clean_dest_url, is_allowed = process_message(original_text)
 
-        # Amazon, Flipkart বা Myntra না হলে পোস্টটি পুরোপুরি ইগনোর করবে (প্রমোশনাল অ্যাড ব্লক)
         if not is_allowed:
             print("[-] Ignored non-shopping/promotional post.")
             return
 
         image_url = None
-        if target_url:
-            image_url = get_clean_product_image(target_url)
+        if clean_dest_url:
+            image_url = get_clean_product_image(clean_dest_url)
 
         try:
-            # ১ম অগ্রাধিকার: ওয়েবসাইট থেকে পাওয়া আসল প্রোডাক্টের ছবি
             if image_url:
                 await client.send_file(DEST_CHANNEL, file=image_url, caption=modified_text)
-            # ২য় অগ্রাধিকার: সোর্স চ্যানেলের পোস্টে যদি অলরেডি প্রোডাক্টের ফটো থাকে
-            elif event.message.photo:
+            elif event.message.photo and not is_square_logo(event.message.photo):
                 await client.send_file(DEST_CHANNEL, file=event.message.photo, caption=modified_text)
-            # ৩য় অগ্রাধিকার: ছবি না পাওয়া গেলে টেক্সট পোস্ট (লিংক প্রিভিউ ছাড়া, যাতে লোগো না আসে)
             else:
                 await client.send_message(DEST_CHANNEL, modified_text, link_preview=False)
         except Exception as e:
