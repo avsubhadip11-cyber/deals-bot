@@ -35,7 +35,6 @@ FLIPKART_DOMAINS = ["flipkart.com", "fkrt.it", "dl.flipkart.com", "fkrt.cc", "fk
 MYNTRA_DOMAINS = ["myntra.com", "myntr.it", "myntr.in"]
 
 def shorten_url(long_url):
-    """লম্বা EarnKaro বা Amazon লিঙ্ককে ছোট (TinyURL / is.gd) করে"""
     try:
         api_url = f"https://is.gd/create.php?format=simple&url={urllib.parse.quote_plus(long_url)}"
         req = urllib.request.Request(api_url, headers={'User-Agent': 'Mozilla/5.0'})
@@ -59,7 +58,6 @@ def shorten_url(long_url):
     return long_url
 
 def extract_clean_destination(url):
-    """অন্যের অ্যাফিলিয়েট রিডাইরেক্ট (linkredirect/vcommission ইত্যাদি) থেকে আসল পরিষ্কার লিঙ্ক বের করে"""
     try:
         headers = {
             'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
@@ -71,7 +69,6 @@ def extract_clean_destination(url):
     except Exception:
         pass
 
-    # যদি URL-এর ভেতরে dl= বা url= প্যারামিটারে আসল লিঙ্ক লুকানো থাকে, তা বের করা
     parsed = urllib.parse.urlparse(url)
     params = urllib.parse.parse_qs(parsed.query)
     for key in ['dl', 'url', 'u', 'redirect', 'dest', 'target']:
@@ -79,14 +76,13 @@ def extract_clean_destination(url):
             url = urllib.parse.unquote(params[key][0])
             break
 
-    # অপ্রয়োজনীয় ট্র্যাকিং প্যারামিটার (af_pmod, utm_, af_ref ইত্যাদি) বাদ দেওয়া
     parsed_clean = urllib.parse.urlparse(url)
     clean_query = urllib.parse.parse_qs(parsed_clean.query)
-    keep_keys = ['f', 'rf', 'pid', 'lid', 'q'] # শুধুমাত্র জরুরি ফিল্টার রাখা
+    keep_keys = ['f', 'rf', 'pid', 'lid', 'q']
     filtered_query = {k: v for k, v in clean_query.items() if k in keep_keys}
     new_query = urllib.parse.urlencode(filtered_query, doseq=True)
 
-    clean_url = urllib.parse.urlunparse((
+    return urllib.parse.urlunparse((
         parsed_clean.scheme,
         parsed_clean.netloc,
         parsed_clean.path,
@@ -94,14 +90,26 @@ def extract_clean_destination(url):
         new_query,
         ''
     ))
-    return clean_url
 
-def is_valid_image_url(img_url):
+def is_valid_real_image(img_url):
+    """ছবিটি আসল কি না এবং ১x১ ব্ল্যাঙ্ক সাদা ছবি কি না তা যাচাই করে"""
     if not img_url or not img_url.startswith("http"):
         return False
     lowered = img_url.lower()
     bad_keywords = ["logo", "icon", "default", "myntra-logo", "amazon-logo", "placeholder", "sprite", "1x1", "banner"]
-    return not any(bad in lowered for bad in bad_keywords)
+    if any(bad in lowered for bad in bad_keywords):
+        return False
+
+    # ছবির ফাইল সাইজ চেক করা (১x১ সাদা ছবিগুলো সাধারণত ১ KB-এরও কম হয়)
+    try:
+        req = urllib.request.Request(img_url, headers={'User-Agent': 'Mozilla/5.0'})
+        with urllib.request.urlopen(req, timeout=5) as resp:
+            data = resp.read(5000)
+            if len(data) < 2500: # ২.৫ KB-এর কম হলে সেটি ১x১ ব্ল্যাঙ্ক ছবি
+                return False
+            return True
+    except Exception:
+        return False
 
 def get_clean_product_image(clean_url):
     lowered_url = clean_url.lower()
@@ -120,7 +128,7 @@ def get_clean_product_image(clean_url):
         if "myntra.com" in lowered_url:
             myntra_imgs = re.findall(r'https://assets\.myntassets\.com/[^"\'\s\\]+?\.(?:jpg|jpeg|webp|png)', html, re.I)
             for img in myntra_imgs:
-                if is_valid_image_url(img) and ("/images/" in img or "/assets/images/" in img):
+                if ("/images/" in img or "/assets/images/" in img) and is_valid_real_image(img):
                     return img
 
         # Amazon প্রোডাক্ট ইমেজ
@@ -128,7 +136,7 @@ def get_clean_product_image(clean_url):
             amz_match = re.search(r'"hiRes"\s*:\s*"(https://m\.media-amazon\.com/images/I/[^"]+)"', html)
             if not amz_match:
                 amz_match = re.search(r'"large"\s*:\s*"(https://m\.media-amazon\.com/images/I/[^"]+)"', html)
-            if amz_match and is_valid_image_url(amz_match.group(1)):
+            if amz_match and is_valid_real_image(amz_match.group(1)):
                 return amz_match.group(1)
 
         # og:image চেক
@@ -137,16 +145,10 @@ def get_clean_product_image(clean_url):
             r'<meta\s+content=["\'](.*?)["\']\s+property=["\']og:image["\']'
         ]:
             m = re.search(pat, html, re.I)
-            if m and is_valid_image_url(m.group(1)):
+            if m and is_valid_real_image(m.group(1)):
                 return m.group(1)
     except Exception:
         pass
-
-    # Amazon ASIN ফলব্যাক
-    asin_match = re.search(r'/(?:dp|gp/product|d)/([A-Z0-9]{10})', clean_url, re.I)
-    if asin_match:
-        asin = asin_match.group(1)
-        return f"https://images-na.ssl-images-amazon.com/images/P/{asin}.01._SCLZZZZZZZ_.jpg"
 
     return None
 
@@ -165,7 +167,6 @@ def convert_to_earnkaro(url):
     clean_url = extract_clean_destination(url)
     encoded_url = urllib.parse.quote_plus(clean_url)
     ek_long = f"https://earnkaro.com/deal?r={EARNKARO_USER_ID}&url={encoded_url}"
-    # EarnKaro-র লম্বা লিঙ্কটিকে ছোট করা
     ek_short = shorten_url(ek_long)
     return ek_short, clean_url
 
@@ -202,7 +203,6 @@ def process_message(text):
     return modified_text, first_clean_url, has_allowed_store
 
 def is_square_logo(photo):
-    """সোর্স চ্যানেলের ছবিটি বর্গাকার (Square) লোগো কি না তা যাচাই করে"""
     try:
         if hasattr(photo, 'sizes') and photo.sizes:
             last_size = photo.sizes[-1]
@@ -210,7 +210,6 @@ def is_square_logo(photo):
             h = getattr(last_size, 'h', 0)
             if w > 0 and h > 0:
                 ratio = w / h
-                # ঠিক 1:1 বর্গাকার ছবিগুলো সাধারণত Myntra/Amazon ব্র্যান্ড লোগো হয়
                 if 0.95 <= ratio <= 1.05:
                     return True
     except Exception:
