@@ -23,7 +23,6 @@ API_ID = 39216234
 API_HASH = "34be32a21b4686f082dcfe8e200bfb5c"
 SESSION_STRING = os.environ.get("SESSION_STRING")
 
-# শুধুমাত্র আপনার ১টি সোর্স চ্যানেল রাখা হয়েছে (Kool Tech বাদ দেওয়া হয়েছে)
 SOURCE_NAME = "EagleTek Shopping Deals"
 DEST_CHANNEL = "PocketSaveDeals"
 AMAZON_TAG = "subhadip0b28-21"
@@ -33,7 +32,6 @@ client = TelegramClient(StringSession(SESSION_STRING), API_ID, API_HASH)
 
 AMAZON_DOMAINS = ["amazon.", "amzn.to", "amzn.in", "link.amazon"]
 
-# শুধুমাত্র আসল শপিং ব্র্যান্ড (ফালতু প্রমোশনাল অ্যাড ও শর্টনার ব্লক থাকবে)
 EARNKARO_DOMAINS = [
     "flipkart.com", "fkrt.it", "dl.flipkart.com", "fkrt.cc", "fkrt.co", "shopsy.in",
     "myntra.com", "myntr.it", "myntr.in",
@@ -53,7 +51,7 @@ EARNKARO_DOMAINS = [
 ]
 
 def shorten_url(long_url):
-    """লম্বা EarnKaro লিঙ্ককে ছোট স্মার্ট লিঙ্কে রূপান্তর করে"""
+    """Amazon এবং EarnKaro উভয় লিঙ্ককেই ছোট করে যাতে ট্যাগ লুকানো থাকে"""
     try:
         api_url = f"https://is.gd/create.php?format=simple&url={urllib.parse.quote_plus(long_url)}"
         req = urllib.request.Request(api_url, headers={'User-Agent': 'Mozilla/5.0'})
@@ -84,7 +82,6 @@ def extract_clean_destination(url):
         'Accept-Language': 'en-US,en;q=0.9'
     }
 
-    # সর্বোচ্চ ৩ ধাপ রিডাইরেক্ট অনুসরণ করে আসল পেজে যাওয়া
     for _ in range(3):
         try:
             req = urllib.request.Request(current_url, headers=headers)
@@ -93,7 +90,6 @@ def extract_clean_destination(url):
         except Exception:
             break
 
-        # যদি URL-এর ভেতরে dl= বা url= প্যারামিটারে আসল লিঙ্ক লুকানো থাকে, তা বের করা
         parsed = urllib.parse.urlparse(current_url)
         params = urllib.parse.parse_qs(parsed.query)
         found_nested = False
@@ -105,7 +101,6 @@ def extract_clean_destination(url):
         if not found_nested:
             break
 
-    # অন্যের সব রেফারেল ও ট্র্যাকিং প্যারামিটার (affid, af_ref, utm_, shareid ইত্যাদি) সম্পূর্ণ মুছে ফেলা
     parsed_clean = urllib.parse.urlparse(current_url)
     clean_query = urllib.parse.parse_qs(parsed_clean.query)
     keep_keys = ['f', 'rf', 'pid', 'lid', 'q']
@@ -179,6 +174,7 @@ def get_clean_product_image(clean_url):
     return None
 
 def clean_and_tag_amazon(url):
+    """Amazon লিঙ্কে আপনার ট্যাগ বসিয়ে ছোট স্মার্ট লিঙ্ক তৈরি করে"""
     clean_url = extract_clean_destination(url)
     asin_match = re.search(r'/(?:dp|gp/product|d)/([A-Z0-9]{10})', clean_url, re.I)
     if asin_match:
@@ -187,13 +183,13 @@ def clean_and_tag_amazon(url):
     else:
         base_url = clean_url.split('?')[0]
         tagged = f"{base_url}?tag={AMAZON_TAG}"
-    return tagged, clean_url
+    short_tagged = shorten_url(tagged)
+    return short_tagged, clean_url
 
 def convert_to_earnkaro(url):
     """একদম পরিষ্কার প্রোডাক্ট URL-কে সঠিক EarnKaro ট্র্যাকিং লিঙ্কে রূপান্তর করে"""
     clean_url = extract_clean_destination(url)
     encoded_url = urllib.parse.quote(clean_url, safe='')
-    # EarnKaro-র অফিশিয়াল রিডাইরেক্ট ট্র্যাকিং লিঙ্ক ফরম্যাট
     ek_tracking_url = f"https://earnkaro.com/deal?r={EARNKARO_USER_ID}&url={encoded_url}&source=telegram"
     ek_short = shorten_url(ek_tracking_url)
     return ek_short, clean_url
