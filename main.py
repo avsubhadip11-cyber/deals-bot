@@ -23,6 +23,7 @@ API_ID = 39216234
 API_HASH = "34be32a21b4686f082dcfe8e200bfb5c"
 SESSION_STRING = os.environ.get("SESSION_STRING")
 
+# শুধুমাত্র আপনার ১টি সোর্স চ্যানেল রাখা হয়েছে (Kool Tech বাদ দেওয়া হয়েছে)
 SOURCE_NAME = "EagleTek Shopping Deals"
 DEST_CHANNEL = "PocketSaveDeals"
 AMAZON_TAG = "subhadip0b28-21"
@@ -32,21 +33,27 @@ client = TelegramClient(StringSession(SESSION_STRING), API_ID, API_HASH)
 
 AMAZON_DOMAINS = ["amazon.", "amzn.to", "amzn.in", "link.amazon"]
 
-# EarnKaro সাপোর্টেড সমস্ত শপিং ও ব্র্যান্ড ওয়েবসাইট
+# শুধুমাত্র আসল শপিং ব্র্যান্ড (ফালতু প্রমোশনাল অ্যাড ও শর্টনার ব্লক থাকবে)
 EARNKARO_DOMAINS = [
     "flipkart.com", "fkrt.it", "dl.flipkart.com", "fkrt.cc", "fkrt.co", "shopsy.in",
     "myntra.com", "myntr.it", "myntr.in",
     "ajio.com", "ajiio.in",
+    "firstcry.com",
+    "puma.com", "in.puma.com",
+    "adidas.co.in", "adidas.com",
+    "nike.com",
+    "pepperfry.com",
     "nykaa.com", "nykaa.ly", "nykaafashion.com",
-    "tatacliq.com", "jiomart.com", "croma.com", "reliancedigital.in", "vijaysales.com",
-    "boat-lifestyle.com", "noise.in", "gonoise.com",
-    "mamaearth.in", "thedermaco.com", "beminimalist.co", "plumgoodness.com", "buywow.in",
-    "lenskart.com", "firstcry.com", "puma.com", "adidas.co.in", "nike.com",
-    "pepperfry.com", "urbanladder.com", "beardo.in", "bombayshavingcompany.com",
-    "mcaffeine.com", "dotandkey.com", "aqualogica.in", "sugarcosmetics.com"
+    "tatacliq.com",
+    "jiomart.com",
+    "croma.com",
+    "boat-lifestyle.com",
+    "mamaearth.in",
+    "meesho.com"
 ]
 
 def shorten_url(long_url):
+    """লম্বা EarnKaro লিঙ্ককে ছোট স্মার্ট লিঙ্কে রূপান্তর করে"""
     try:
         api_url = f"https://is.gd/create.php?format=simple&url={urllib.parse.quote_plus(long_url)}"
         req = urllib.request.Request(api_url, headers={'User-Agent': 'Mozilla/5.0'})
@@ -70,25 +77,36 @@ def shorten_url(long_url):
     return long_url
 
 def extract_clean_destination(url):
-    try:
-        headers = {
-            'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
-            'Accept-Language': 'en-US,en;q=0.9'
-        }
-        req = urllib.request.Request(url, headers=headers)
-        with urllib.request.urlopen(req, timeout=8) as response:
-            url = response.geturl()
-    except Exception:
-        pass
+    """অন্যের অ্যাফিলিয়েট রিডাইরেক্ট ও ট্র্যাকিং কোড পুরোপুরি ছেঁটে আসল পরিষ্কার প্রোডাক্ট URL বের করে"""
+    current_url = url
+    headers = {
+        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
+        'Accept-Language': 'en-US,en;q=0.9'
+    }
 
-    parsed = urllib.parse.urlparse(url)
-    params = urllib.parse.parse_qs(parsed.query)
-    for key in ['dl', 'url', 'u', 'redirect', 'dest', 'target']:
-        if key in params and params[key][0].startswith('http'):
-            url = urllib.parse.unquote(params[key][0])
+    # সর্বোচ্চ ৩ ধাপ রিডাইরেক্ট অনুসরণ করে আসল পেজে যাওয়া
+    for _ in range(3):
+        try:
+            req = urllib.request.Request(current_url, headers=headers)
+            with urllib.request.urlopen(req, timeout=8) as response:
+                current_url = response.geturl()
+        except Exception:
             break
 
-    parsed_clean = urllib.parse.urlparse(url)
+        # যদি URL-এর ভেতরে dl= বা url= প্যারামিটারে আসল লিঙ্ক লুকানো থাকে, তা বের করা
+        parsed = urllib.parse.urlparse(current_url)
+        params = urllib.parse.parse_qs(parsed.query)
+        found_nested = False
+        for key in ['dl', 'url', 'u', 'redirect', 'dest', 'target', 'lp']:
+            if key in params and params[key][0].startswith('http'):
+                current_url = urllib.parse.unquote(params[key][0])
+                found_nested = True
+                break
+        if not found_nested:
+            break
+
+    # অন্যের সব রেফারেল ও ট্র্যাকিং প্যারামিটার (affid, af_ref, utm_, shareid ইত্যাদি) সম্পূর্ণ মুছে ফেলা
+    parsed_clean = urllib.parse.urlparse(current_url)
     clean_query = urllib.parse.parse_qs(parsed_clean.query)
     keep_keys = ['f', 'rf', 'pid', 'lid', 'q']
     filtered_query = {k: v for k, v in clean_query.items() if k in keep_keys}
@@ -104,6 +122,7 @@ def extract_clean_destination(url):
     ))
 
 def is_valid_real_image(img_url):
+    """ছবিটি আসল কি না এবং ১x১ সাদা ব্ল্যাঙ্ক ছবি কি না তা পরীক্ষা করে"""
     if not img_url or not img_url.startswith("http"):
         return False
     lowered = img_url.lower()
@@ -171,10 +190,12 @@ def clean_and_tag_amazon(url):
     return tagged, clean_url
 
 def convert_to_earnkaro(url):
+    """একদম পরিষ্কার প্রোডাক্ট URL-কে সঠিক EarnKaro ট্র্যাকিং লিঙ্কে রূপান্তর করে"""
     clean_url = extract_clean_destination(url)
-    encoded_url = urllib.parse.quote_plus(clean_url)
-    ek_long = f"https://earnkaro.com/deal?r={EARNKARO_USER_ID}&url={encoded_url}"
-    ek_short = shorten_url(ek_long)
+    encoded_url = urllib.parse.quote(clean_url, safe='')
+    # EarnKaro-র অফিশিয়াল রিডাইরেক্ট ট্র্যাকিং লিঙ্ক ফরম্যাট
+    ek_tracking_url = f"https://earnkaro.com/deal?r={EARNKARO_USER_ID}&url={encoded_url}&source=telegram"
+    ek_short = shorten_url(ek_tracking_url)
     return ek_short, clean_url
 
 def process_message(text):
