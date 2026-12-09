@@ -31,8 +31,20 @@ EARNKARO_USER_ID = "327267"
 client = TelegramClient(StringSession(SESSION_STRING), API_ID, API_HASH)
 
 AMAZON_DOMAINS = ["amazon.", "amzn.to", "amzn.in", "link.amazon"]
-FLIPKART_DOMAINS = ["flipkart.com", "fkrt.it", "dl.flipkart.com", "fkrt.cc", "fkrt.co"]
-MYNTRA_DOMAINS = ["myntra.com", "myntr.it", "myntr.in"]
+
+# EarnKaro সাপোর্টেড সমস্ত শপিং ও ব্র্যান্ড ওয়েবসাইট
+EARNKARO_DOMAINS = [
+    "flipkart.com", "fkrt.it", "dl.flipkart.com", "fkrt.cc", "fkrt.co", "shopsy.in",
+    "myntra.com", "myntr.it", "myntr.in",
+    "ajio.com", "ajiio.in",
+    "nykaa.com", "nykaa.ly", "nykaafashion.com",
+    "tatacliq.com", "jiomart.com", "croma.com", "reliancedigital.in", "vijaysales.com",
+    "boat-lifestyle.com", "noise.in", "gonoise.com",
+    "mamaearth.in", "thedermaco.com", "beminimalist.co", "plumgoodness.com", "buywow.in",
+    "lenskart.com", "firstcry.com", "puma.com", "adidas.co.in", "nike.com",
+    "pepperfry.com", "urbanladder.com", "beardo.in", "bombayshavingcompany.com",
+    "mcaffeine.com", "dotandkey.com", "aqualogica.in", "sugarcosmetics.com"
+]
 
 def shorten_url(long_url):
     try:
@@ -92,7 +104,6 @@ def extract_clean_destination(url):
     ))
 
 def is_valid_real_image(img_url):
-    """ছবিটি আসল কি না এবং ১x১ ব্ল্যাঙ্ক সাদা ছবি কি না তা যাচাই করে"""
     if not img_url or not img_url.startswith("http"):
         return False
     lowered = img_url.lower()
@@ -100,12 +111,11 @@ def is_valid_real_image(img_url):
     if any(bad in lowered for bad in bad_keywords):
         return False
 
-    # ছবির ফাইল সাইজ চেক করা (১x১ সাদা ছবিগুলো সাধারণত ১ KB-এরও কম হয়)
     try:
         req = urllib.request.Request(img_url, headers={'User-Agent': 'Mozilla/5.0'})
         with urllib.request.urlopen(req, timeout=5) as resp:
             data = resp.read(5000)
-            if len(data) < 2500: # ২.৫ KB-এর কম হলে সেটি ১x১ ব্ল্যাঙ্ক ছবি
+            if len(data) < 2500:
                 return False
             return True
     except Exception:
@@ -124,14 +134,12 @@ def get_clean_product_image(clean_url):
         with urllib.request.urlopen(req, timeout=8) as response:
             html = response.read().decode('utf-8', errors='ignore')
 
-        # Myntra প্রোডাক্ট ইমেজ
         if "myntra.com" in lowered_url:
             myntra_imgs = re.findall(r'https://assets\.myntassets\.com/[^"\'\s\\]+?\.(?:jpg|jpeg|webp|png)', html, re.I)
             for img in myntra_imgs:
                 if ("/images/" in img or "/assets/images/" in img) and is_valid_real_image(img):
                     return img
 
-        # Amazon প্রোডাক্ট ইমেজ
         if "amazon." in lowered_url:
             amz_match = re.search(r'"hiRes"\s*:\s*"(https://m\.media-amazon\.com/images/I/[^"]+)"', html)
             if not amz_match:
@@ -139,7 +147,6 @@ def get_clean_product_image(clean_url):
             if amz_match and is_valid_real_image(amz_match.group(1)):
                 return amz_match.group(1)
 
-        # og:image চেক
         for pat in [
             r'<meta\s+property=["\']og:image["\']\s+content=["\'](.*?)["\']',
             r'<meta\s+content=["\'](.*?)["\']\s+property=["\']og:image["\']'
@@ -190,7 +197,7 @@ def process_message(text):
                 first_clean_url = clean_dest
             return tagged_url
 
-        elif any(d in lowered for d in (FLIPKART_DOMAINS + MYNTRA_DOMAINS)):
+        elif any(d in lowered for d in EARNKARO_DOMAINS):
             has_allowed_store = True
             short_ek_url, clean_dest = convert_to_earnkaro(raw_url)
             if not first_clean_url:
