@@ -35,7 +35,7 @@ def process_amazon_link(url):
 
         if asin_match:
             asin = asin_match.group(1)
-             return f"https://www.amazon.in/dp/{asin}?tag={AMAZON_TAG}"
+return f"https://www.amazon.in/dp/{asin}?tag={AMAZON_TAG}"
     return url
 
 
