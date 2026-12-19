@@ -1,91 +1,284 @@
+import threading
 import os
 import re
-from collections import deque
-from PIL Image
-import requests
-from telethon
+import urllib.request
+import urllib.parse
+from flask import Flask
 from telethon import TelegramClient, events
-from urllib.parse import urlparse, urlunparse
+from telethon.sessions import StringSession
 
-# Configuration
-API_ID = 'YOUR_API_ID'
-API_HASH = 'YOUR_API_HASH'
-BOT_TOKEN = 'YOUR_BOT_TOKEN'
-SOURCE_CHANNELS = [
-    'EagleTech', # Use username or invite link
+app = Flask(__name__)
+
+@app.route('/')
+def home():
+    return "Bot is running!"
+
+def run_web():
+    port = int(os.environ.get("PORT", 10000))
+    app.run(host="0.0.0.0", port=port)
+
+threading.Thread(target=run_web, daemon=True).start()
+
+API_ID = 39216234
+API_HASH = "34be32a21b4686f082dcfe8e200bfb5c"
+SESSION_STRING = os.environ.get("SESSION_STRING")
+
+SOURCE_NAME = "EagleTek Shopping Deals"
+DEST_CHANNEL = "PocketSaveDeals"
+AMAZON_TAG = "subhadip0b28-21"
+EARNKARO_USER_ID = "327267"
+
+client = TelegramClient(StringSession(SESSION_STRING), API_ID, API_HASH)
+
+AMAZON_DOMAINS = ["amazon.", "amzn.to", "amzn.in", "link.amazon"]
+
+EARNKARO_DOMAINS = [
+    "flipkart.com", "fkrt.it", "dl.flipkart.com", "fkrt.cc", "fkrt.co", "shopsy.in",
+    "myntra.com", "myntr.it", "myntr.in",
+    "ajio.com", "ajiio.in",
+    "firstcry.com",
+    "puma.com", "in.puma.com",
+    "adidas.co.in", "adidas.com",
+    "nike.com",
+    "pepperfry.com",
+    "nykaa.com", "nykaa.ly", "nykaafashion.com",
+    "tatacliq.com",
+    "jiomart.com",
+    "croma.com",
+    "boat-lifestyle.com",
+    "mamaearth.in",
+    "meesho.com"
 ]
-TARGET_CHANNEL = 'YOUR_TARGET_CHANNEL'
 
-AMAZON_TAG = 'subhadip0b28-21'
-RECENT_POSTED_KEYS = deque(maxlen=500)
-
-client = TelegramClient('bot', API_ID, API_HASH)
-
-def is_valid_image(image_bytes):
+def shorten_url(long_url):
+    """Amazon এবং EarnKaro উভয় লিঙ্ককেই ছোট করে যাতে ট্যাগ লুকানো থাকে"""
     try:
-        img = Image.open(image_bytes)
-        return True
+        api_url = f"https://is.gd/create.php?format=simple&url={urllib.parse.quote_plus(long_url)}"
+        req = urllib.request.Request(api_url, headers={'User-Agent': 'Mozilla/5.0'})
+        with urllib.request.urlopen(req, timeout=5) as resp:
+            short = resp.read().decode('utf-8').strip()
+            if short.startswith("http"):
+                return short
+    except Exception:
+        pass
+
+    try:
+        api_url = f"http://tinyurl.com/api-create.php?url={urllib.parse.quote_plus(long_url)}"
+        req = urllib.request.Request(api_url, headers={'User-Agent': 'Mozilla/5.0'})
+        with urllib.request.urlopen(req, timeout=5) as resp:
+            short = resp.read().decode('utf-8').strip()
+            if short.startswith("http"):
+                return short
+    except Exception:
+        pass
+
+    return long_url
+
+def extract_clean_destination(url):
+    """অন্যের অ্যাফিলিয়েট রিডাইরেক্ট ও ট্র্যাকিং কোড পুরোপুরি ছেঁটে আসল পরিষ্কার প্রোডাক্ট URL বের করে"""
+    current_url = url
+    headers = {
+        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
+        'Accept-Language': 'en-US,en;q=0.9'
+    }
+
+    for _ in range(3):
+        try:
+            req = urllib.request.Request(current_url, headers=headers)
+            with urllib.request.urlopen(req, timeout=8) as response:
+                current_url = response.geturl()
+        except Exception:
+            break
+
+        parsed = urllib.parse.urlparse(current_url)
+        params = urllib.parse.parse_qs(parsed.query)
+        found_nested = False
+        for key in ['dl', 'url', 'u', 'redirect', 'dest', 'target', 'lp']:
+            if key in params and params[key][0].startswith('http'):
+                current_url = urllib.parse.unquote(params[key][0])
+                found_nested = True
+                break
+        if not found_nested:
+            break
+
+    parsed_clean = urllib.parse.urlparse(current_url)
+    clean_query = urllib.parse.parse_qs(parsed_clean.query)
+    keep_keys = ['f', 'rf', 'pid', 'lid', 'q']
+    filtered_query = {k: v for k, v in clean_query.items() if k in keep_keys}
+    new_query = urllib.parse.urlencode(filtered_query, doseq=True)
+
+    return urllib.parse.urlunparse((
+        parsed_clean.scheme,
+        parsed_clean.netloc,
+        parsed_clean.path,
+        '',
+        new_query,
+        ''
+    ))
+
+def is_valid_real_image(img_url):
+    """ছবিটি আসল কি না এবং ১x১ সাদা ব্ল্যাঙ্ক ছবি কি না তা পরীক্ষা করে"""
+    if not img_url or not img_url.startswith("http"):
+        return False
+    lowered = img_url.lower()
+    bad_keywords = ["logo", "icon", "default", "myntra-logo", "amazon-logo", "placeholder", "sprite", "1x1", "banner"]
+    if any(bad in lowered for bad in bad_keywords):
+        return False
+
+    try:
+        req = urllib.request.Request(img_url, headers={'User-Agent': 'Mozilla/5.0'})
+        with urllib.request.urlopen(req, timeout=5) as resp:
+            data = resp.read(5000)
+            if len(data) < 2500:
+                return False
+            return True
     except Exception:
         return False
 
+def get_clean_product_image(clean_url):
+    lowered_url = clean_url.lower()
+    headers = {
+        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
+        'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,image/webp,*/*;q=0.8',
+        'Referer': 'https://www.google.com/'
+    }
 
-def process_amazon_link(url):
-    parsed = urlparse(url)
-    if 'amazon' in parsed.netloc:
-        asin_match = re.search(r'/dp/([A-Z0-9]{10})', parsed.path)
+    try:
+        req = urllib.request.Request(clean_url, headers=headers)
+        with urllib.request.urlopen(req, timeout=8) as response:
+            html = response.read().decode('utf-8', errors='ignore')
 
-        if asin_match:
-            asin = asin_match.group(1)
-             return f"https://www.amazon.in/dp/{asin}?tag={AMAZON_TAG}"
-    return url
+        if "myntra.com" in lowered_url:
+            myntra_imgs = re.findall(r'https://assets\.myntassets\.com/[^"\'\s\\]+?\.(?:jpg|jpeg|webp|png)', html, re.I)
+            for img in myntra_imgs:
+                if ("/images/" in img or "/assets/images/" in img) and is_valid_real_image(img):
+                    return img
 
+        if "amazon." in lowered_url:
+            amz_match = re.search(r'"hiRes"\s*:\s*"(https://m\.media-amazon\.com/images/I/[^"]+)"', html)
+            if not amz_match:
+                amz_match = re.search(r'"large"\s*:\s*"(https://m\.media-amazon\.com/images/I/[^"]+)"', html)
+            if amz_match and is_valid_real_image(amz_match.group(1)):
+                return amz_match.group(1)
 
-@client.on(events.NewMessage(chats=SOURCE_CHANNELS))
-async def handler(event):
-    text = event.raw_text or ""
+        for pat in [
+            r'<meta\s+property=["\']og:image["\']\s+content=["\'](.*?)["\']',
+            r'<meta\s+content=["\'](.*?)["\']\s+property=["\']og:image["\']'
+        ]:
+            m = re.search(pat, html, re.I)
+            if m and is_valid_real_image(m.group(1)):
+                return m.group(1)
+    except Exception:
+        pass
 
-    # Filter out non-shopping promotions
-    if any(keyword in text.lower() for keyword in ['sign-up', 'bonus', 'wallet']):
+    return None
+
+def clean_and_tag_amazon(url):
+    """Amazon লিঙ্কে আপনার ট্যাগ বসিয়ে ছোট স্মার্ট লিঙ্ক তৈরি করে"""
+    clean_url = extract_clean_destination(url)
+    asin_match = re.search(r'/(?:dp|gp/product|d)/([A-Z0-9]{10})', clean_url, re.I)
+    if asin_match:
+        asin = asin_match.group(1)
+        tagged = f"https://www.amazon.in/dp/{asin}?tag={AMAZON_TAG}"
+    else:
+        base_url = clean_url.split('?')[0]
+        tagged = f"{base_url}?tag={AMAZON_TAG}"
+    short_tagged = shorten_url(tagged)
+    return short_tagged, clean_url
+
+def convert_to_earnkaro(url):
+    """একদম পরিষ্কার প্রোডাক্ট URL-কে সঠিক EarnKaro ট্র্যাকিং লিঙ্কে রূপান্তর করে"""
+    clean_url = extract_clean_destination(url)
+    encoded_url = urllib.parse.quote(clean_url, safe='')
+    ek_tracking_url = f"https://earnkaro.com/deal?r={EARNKARO_USER_ID}&url={encoded_url}&source=telegram"
+    ek_short = shorten_url(ek_tracking_url)
+    return ek_short, clean_url
+
+def process_message(text):
+    if not text:
+        return None, None, False
+
+    pattern = r'https?://[^\s]+'
+    first_clean_url = None
+    has_allowed_store = False
+
+    def replacer(match):
+        nonlocal first_clean_url, has_allowed_store
+        raw_url = match.group(0).rstrip('.,;()[]')
+        lowered = raw_url.lower()
+
+        if any(d in lowered for d in AMAZON_DOMAINS):
+            has_allowed_store = True
+            tagged_url, clean_dest = clean_and_tag_amazon(raw_url)
+            if not first_clean_url:
+                first_clean_url = clean_dest
+            return tagged_url
+
+        elif any(d in lowered for d in EARNKARO_DOMAINS):
+            has_allowed_store = True
+            short_ek_url, clean_dest = convert_to_earnkaro(raw_url)
+            if not first_clean_url:
+                first_clean_url = clean_dest
+            return short_ek_url
+
+        return raw_url
+
+    modified_text = re.sub(pattern, replacer, text)
+    return modified_text, first_clean_url, has_allowed_store
+
+def is_square_logo(photo):
+    try:
+        if hasattr(photo, 'sizes') and photo.sizes:
+            last_size = photo.sizes[-1]
+            w = getattr(last_size, 'w', 0)
+            h = getattr(last_size, 'h', 0)
+            if w > 0 and h > 0:
+                ratio = w / h
+                if 0.95 <= ratio <= 1.05:
+                    return True
+    except Exception:
+        pass
+    return False
+
+async def main():
+    await client.start()
+
+    target_entity = None
+    async for dialog in client.iter_dialogs():
+        if dialog.name == SOURCE_NAME or getattr(dialog.entity, 'username', '') == "Loot_shoppingdeals23":
+            target_entity = dialog.entity
+            break
+
+    if not target_entity:
+        print(f"Error: Channel '{SOURCE_NAME}' not found!")
         return
 
-    urls = re.findall(r'(https?://[^\s]+)', text)
-    if not urls:
-        return
+    print(f"\n[+] Koyeb Worker Active! Monitoring: {target_entity.title}")
 
-    processed_urls = []
-    has_amazon = False
-    for url in urls:
-        if 'amazon' in url:
-            new_url = process_amazon_link(url)
-            processed_urls.append(new_url)
-            has_amazon = True
-        elif any(store in url for store in ['flipkart', 'myntra', 'ajio', 'youtube', 'is.gd', 'bit.ly']):
-        return # Block unwanted stores/shorteners
-        else:
-            processed_urls.append(url)
+    @client.on(events.NewMessage(chats=target_entity))
+    async def handler(event):
+        original_text = event.message.text or ""
+        modified_text, clean_dest_url, is_allowed = process_message(original_text)
 
-    if not has_amazon or not processed_urls:
-        return
+        if not is_allowed:
+            print("[-] Ignored non-shopping/promotional post.")
+            return
 
-    product_key = tuple(sorted(processed_urls))
-    if product_key in RECENT_POSTED_KEYS:
-        return
-    RECENT_POSTED_KEYS.append(product_key)
+        image_url = None
+        if clean_dest_url:
+            image_url = get_clean_product_image(clean_dest_url)
 
-    image_bytes = None
-    if event.photo:
-        image_bytes = await event.download_media(bytes)
-        if image_bytes:
-            try:
- = Image.open(image_bytes)
-            except Exception:
-                image_bytes = None
+        try:
+            if image_url:
+                await client.send_file(DEST_CHANNEL, file=image_url, caption=modified_text)
+            elif event.message.photo and not is_square_logo(event.message.photo):
+                await client.send_file(DEST_CHANNEL, file=event.message.photo, caption=modified_text)
+            else:
+                await client.send_message(DEST_CHANNEL, modified_text, link_preview=False)
+        except Exception as e:
+            print(f"[-] Error: {e}")
 
-    new_text = text
-    for old_url, new_url in zip(urls, processed_urls):
-        new_text = new_text.replace(old_url, new_url)
+    await client.run_until_disconnected()
 
-    await client.send_message(TARGET_CHANNEL, new_text, file=image_bytes)
-
-client.start(bot_token=BOT_TOKEN)
-client.run_until_disconnected()
+with client:
+    client.loop.run_until_complete(main())
