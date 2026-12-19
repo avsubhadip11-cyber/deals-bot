@@ -21,12 +21,12 @@ RECENT_POSTED_KEYS = deque(maxlen=500)
 client = TelegramClient('bot', API_ID, API_HASH)
 
 def is_valid_image(image_bytes):
-    try:
-                img = Image.open(image_bytes)
-        img.verify()
-        return True
-    except Exception:
-        return False
+  try:
+    img = Image.open(image_bytes)
+    img.verify()
+    return True
+  except Exception:
+    return False
 
 def process_amazon_link(url):
     parsed = urlparse(url)
