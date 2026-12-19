@@ -3,12 +3,12 @@ import re
 import threading
 import requests
 from collections import deque
-from urllib.parse import urlparse, parse_qs, quote
+from urllib.parse import quote
 from flask import Flask
 from telethon import TelegramClient, events
 from telethon.sessions import StringSession
 
-# === Configuration (Render Environment Variables থেকে নেবে, না থাকলে ডিফল্ট) ===
+# === Configuration ===
 API_ID = int(os.environ.get("API_ID", "0"))
 API_HASH = os.environ.get("API_HASH", "")
 SESSION_STRING = os.environ.get("SESSION_STRING", "")
@@ -18,7 +18,7 @@ SOURCE_CHANNELS = ["Eagletech Shopping Deals"]  # বা চ্যানেল�
 TARGET_CHANNEL = os.environ.get("TARGET_CHANNEL", "PocketSaveDeals")
 
 AMAZON_TAG = os.environ.get("AMAZON_TAG", "subhadip0b28-21")
-EARNKARO_ID = os.environ.get("EARNKARO_ID", "YOUR_EARNKARO_ID")  # এখানে তোমার EarnKaro আইডি বসাও
+EARNKARO_ID = os.environ.get("EARNKARO_ID", "327267")
 
 AMAZON_DOMAINS = ("amazon.", "amzn.to", "amzn.in", "link.amazon")
 EARNKARO_DOMAINS = (
