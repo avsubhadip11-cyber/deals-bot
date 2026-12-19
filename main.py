@@ -1,7 +1,7 @@
 import os
 import re
 from collections import deque
-from PIL Image
+from PIL import Image
 import requests
 from telethon
 from telethon import TelegramClient, events
