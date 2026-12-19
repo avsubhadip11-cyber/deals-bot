@@ -1,8 +1,9 @@
 import os
 import re
 from collections import deque
-from PIL import Image
+from PIL Image
 import requests
+from telethon
 from telethon import TelegramClient, events
 from urllib.parse import urlparse, urlunparse
 
@@ -11,7 +12,7 @@ API_ID = 'YOUR_API_ID'
 API_HASH = 'YOUR_API_HASH'
 BOT_TOKEN = 'YOUR_BOT_TOKEN'
 SOURCE_CHANNELS = [
-    'EagleTech',  # Use username or invite link
+    'EagleTech', # Use username or invite link
 ]
 TARGET_CHANNEL = 'YOUR_TARGET_CHANNEL'
 
@@ -21,21 +22,23 @@ RECENT_POSTED_KEYS = deque(maxlen=500)
 client = TelegramClient('bot', API_ID, API_HASH)
 
 def is_valid_image(image_bytes):
-  try:
-    img = Image.open(image_bytes)
-    img.verify()
-    return True
-  except Exception:
-    return False
+    try:
+        img = Image.open(image_bytes)
+        return True
+    except Exception:
+        return False
+
 
 def process_amazon_link(url):
     parsed = urlparse(url)
     if 'amazon' in parsed.netloc:
         asin_match = re.search(r'/dp/([A-Z0-9]{10})', parsed.path)
+
         if asin_match:
             asin = asin_match.group(1)
-            return f"https://www.amazon.in/dp/{asin}?tag={AMAZON_TAG}"
+             return f"https://www.amazon.in/dp/{asin}?tag={AMAZON_TAG}"
     return url
+
 
 @client.on(events.NewMessage(chats=SOURCE_CHANNELS))
 async def handler(event):
@@ -57,7 +60,7 @@ async def handler(event):
             processed_urls.append(new_url)
             has_amazon = True
         elif any(store in url for store in ['flipkart', 'myntra', 'ajio', 'youtube', 'is.gd', 'bit.ly']):
-            return  # Block unwanted stores/shorteners
+        return # Block unwanted stores/shorteners
         else:
             processed_urls.append(url)
 
@@ -69,12 +72,14 @@ async def handler(event):
         return
     RECENT_POSTED_KEYS.append(product_key)
 
-    # Check for image and filter out EagleTech watermarks
     image_bytes = None
     if event.photo:
         image_bytes = await event.download_media(bytes)
-        if image_bytes and not is_valid_image(image_bytes):
-            image_bytes = None
+        if image_bytes:
+            try:
+ = Image.open(image_bytes)
+            except Exception:
+                image_bytes = None
 
     new_text = text
     for old_url, new_url in zip(urls, processed_urls):
@@ -84,3 +89,4 @@ async def handler(event):
 
 client.start(bot_token=BOT_TOKEN)
 client.run_until_disconnected()
+
