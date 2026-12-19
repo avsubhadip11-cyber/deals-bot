@@ -3,7 +3,6 @@ import re
 from collections import deque
 from PIL import Image
 import requests
-from telethon
 from telethon import TelegramClient, events
 from urllib.parse import urlparse, urlunparse
 
