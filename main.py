@@ -10,8 +10,7 @@ from urllib.parse import urlparse, urlunparse
 API_ID = 'YOUR_API_ID'
 API_HASH = 'YOUR_API_HASH'
 BOT_TOKEN = 'YOUR_BOT_TOKEN'
-SOURCE_CHANNELS = [
-    'EagleTech', # Use username or invite link
+SOURCE_CHANNELS = ['EagleTech', # Use username or invite link
 ]
 TARGET_CHANNEL = 'YOUR_TARGET_CHANNEL'
 
@@ -27,27 +26,23 @@ def is_valid_image(image_bytes):
     except Exception:
         return False
 
-
 def process_amazon_link(url):
     parsed = urlparse(url)
     if 'amazon' in parsed.netloc:
-        asin_match = re.search(r'/dp/([A-Z0-9]{10})', parsed.path)
-
+        osin_match = re.search(r'/dp/([A-Z0-9]{10})', parsed.path)
         if asin_match:
             asin = asin_match.group(1)
-return f"https://www.amazon.in/dp/{asin}?tag={AMAZON_TAG}"
-return url
-
+            return f"https://www.amazon.in/dp/{asin}?tag={AMAZON_TAG}"
+    return url
 
 @client.on(events.NewMessage(chats=SOURCE_CHANNELS))
 async def handler(event):
     text = event.raw_text or ""
-
     # Filter out non-shopping promotions
     if any(keyword in text.lower() for keyword in ['sign-up', 'bonus', 'wallet']):
         return
 
-    urls = re.findall(r'(https?://[^\s]+)', text)
+    urls = re.findall(r'(https://[^\s]+)', text)
     if not urls:
         return
 
@@ -56,36 +51,17 @@ async def handler(event):
     for url in urls:
         if 'amazon' in url:
             new_url = process_amazon_link(url)
-            processed_urls.append(new_url)
-            has_amazon = True
-        elif any(store in url for store in ['flipkart', 'myntra', 'ajio', 'youtube', 'is.gd', 'bit.ly']):
-        return # Block unwanted stores/shorteners
+            if new_url:
+                processed_urls.append(new_url)
+                has_amazon = True
         else:
+            # Assuming simple direct link pass-through for this version
             processed_urls.append(url)
 
-    if not has_amazon or not processed_urls:
-        return
+    if not has_amazon and processed_urls:
+        # Post without Amazon tag or other handling as before
+        pass
 
-    product_key = tuple(sorted(processed_urls))
-    if product_key in RECENT_POSTED_KEYS:
-        return
-    RECENT_POSTED_KEYS.append(product_key)
-
-    image_bytes = None
-    if event.photo:
-        image_bytes = await event.download_media(bytes)
-        if image_bytes:
-            try:
- = Image.open(image_bytes)
-            except Exception:
-                image_bytes = None
-
-    new_text = text
-    for old_url, new_url in zip(urls, processed_urls):
-        new_text = new_text.replace(old_url, new_url)
-
-    await client.send_message(TARGET_CHANNEL, new_text, file=image_bytes)
-
-client.start(bot_token=BOT_TOKEN)
+# Start client
+client.start()
 client.run_until_disconnected()
-
